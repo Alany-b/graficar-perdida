@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Predicción con TensorFlow.js</title>
+
+    <!-- 1. Importar librerías -->
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+    <style>
+      body {
+        font-family: Arial, sans-serif;
+        max-width: 900px;
+        margin: 20px auto;
+        color: #333;
+      }
+      button {
+        background-color: #4caf50;
+        color: white;
+        padding: 10px 20px;
+        border: none;
+        cursor: pointer;
+        font-size: 16px;
+        border-radius: 5px;
+      }
+      button:hover {
+        background-color: #45a049;
+      }
+      input {
+        padding: 10px;
+        font-size: 16px;
+        width: 120px;
+        margin-right: 10px;
+        border: 1px solid #ccc;
+        border-radius: 5px;
+      }
+      .input-container {
+        margin: 20px 0;
+      }
+      .chart-container {
+        width: 100%;
+        margin-top: 20px;
+        border: 1px solid #ddd;
+        padding: 15px;
+        border-radius: 5px;
+      }
+    </style>
+  </head>
+  <body>
+    <h2>Predicción con TensorFlow.js</h2>
+    <button id="btnEntrenar">Entrenar Modelo</button>
+    <p id="status">Estado: Esperando para entrenar...</p>
+
+    <div class="input-container">
+      <label for="valorEntrada">Ingrese un valor para probar el modelo:</label>
+      <input id="valorEntrada" type="number" placeholder="Ej. 8" />
+      <button id="btnPredecir" disabled>Probar Modelo</button>
+      <p id="prediccionResultado">Resultado de predicción: -</p>
+    </div>
+
+    <h3>Gráfica de Pérdida durante el Entrenamiento</h3>
+    <div class="chart-container">
+      <canvas id="graficaLoss"></canvas>
+    </div>
+
+    <script>
+      let chart; // Variable global para la gráfica
+      let modeloEntrenado = null;
+
+      function inicializarGrafica() {
+        const ctx = document.getElementById("graficaLoss").getContext("2d");
+
+        if (chart) {
+          chart.destroy();
+        }
+
+        chart = new Chart(ctx, {
+          type: "line",
+          data: {
+            labels: [],
+            datasets: [
+              {
+                label: "Pérdida (Loss)",
+                data: [],
+                borderColor: "#4bc0c0",
+                backgroundColor: "rgba(75, 192, 192, 0.2)",
+                borderWidth: 2,
+                tension: 0.3,
+                pointRadius: 2,
+              },
+            ],
+          },
+          options: {
+            responsive: true,
+            animation: false,
+            scales: {
+              x: { title: { display: true, text: "Época" } },
+              y: { title: { display: true, text: "Valor de Pérdida" }, min: 0 },
+            },
+          },
+        });
+      }
+
+      async function entrenarModelo() {
+        const status = document.getElementById("status");
+        status.innerText = "Estado: Entrenando modelo...";
+
+        if (typeof tf === "undefined") {
+          status.innerText = "Error: TensorFlow.js no está cargado.";
+          return;
+        }
+
+        inicializarGrafica();
+
+        const historialEpocas = [];
+        const historialLoss = [];
+
+        const xs = tf.tensor2d([1, 2, 3, 4, 5, 6, 7], [7, 1]);
+        const ys = tf.tensor2d([3, 5, 7, 9, 11, 13, 15], [7, 1]);
+
+        const model = tf.sequential();
+        model.add(tf.layers.dense({ units: 1, inputShape: [1] }));
+        model.compile({ loss: "meanSquaredError", optimizer: "sgd" });
+
+        try {
+          await model.fit(xs, ys, {
+            epochs: 100,
+            callbacks: {
+              onEpochEnd: async (epoch, logs) => {
+                const epocaActual = epoch + 1;
+                const perdidaActual = logs.loss;
+
+                historialEpocas.push(epocaActual);
+                historialLoss.push(perdidaActual);
+
+                chart.data.labels = historialEpocas;
+                chart.data.datasets[0].data = historialLoss;
+                chart.update();
+
+                if (epoch % 5 === 0) {
+                  await tf.nextFrame();
+                }
+              },
+            },
+          });
+
+          modeloEntrenado = model;
+          document.getElementById("btnPredecir").disabled = false;
+          status.innerText =
+            "Estado: Modelo entrenado correctamente. Ahora puedes probarlo.";
+        } catch (error) {
+          console.error(error);
+          status.innerText =
+            "Error durante el entrenamiento: " + (error.message || error);
+        }
+      }
+
+      function probarModelo() {
+        const status = document.getElementById("status");
+        const resultado = document.getElementById("prediccionResultado");
+        const valorInput = document.getElementById("valorEntrada").value;
+
+        if (!modeloEntrenado) {
+          status.innerText = "Error: Primero entrena el modelo.";
+          return;
+        }
+
+        const valor = parseFloat(valorInput);
+        if (Number.isNaN(valor)) {
+          status.innerText = "Error: Ingresa un número válido para predecir.";
+          return;
+        }
+
+        const tensorEntrada = tf.tensor2d([valor], [1, 1]);
+        const tensorPrediccion = modeloEntrenado.predict(tensorEntrada);
+        const valorPredicho = tensorPrediccion.dataSync()[0];
+
+        resultado.innerText =
+          "Resultado de predicción: " + valorPredicho.toFixed(2);
+        status.innerText = "Estado: Predicción realizada correctamente.";
+      }
+
+      window.addEventListener("DOMContentLoaded", () => {
+        inicializarGrafica();
+
+        document.getElementById("btnEntrenar").addEventListener("click", () => {
+          entrenarModelo();
+        });
+
+        document.getElementById("btnPredecir").addEventListener("click", () => {
+          probarModelo();
+        });
+      });
+    </script>
+  </body>
+</html>
